@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vote counting</title>
+<link rel="icon" href="img/ui/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Fredoka:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+
+<style>
+/* =====================================================================
+   STYLE  ->  the easy stuff to change is up here
+   ===================================================================== */
+:root{
+  --bg:#f3f4f8; --card:#ffffff; --text:#1a1a1f; --soft:#8a8a93;
+  --accent:#6a5acd; --border:#e4e4ea; --outline:#11111a;
+}
+body.dark{
+  --bg:#14141c; --card:#20202b; --text:#e9e9f0; --soft:#9a9aa6;
+  --accent:#9d8cff; --border:#2e2e3b; --outline:#000000;
+}
+*{ box-sizing:border-box; margin:0; padding:0; }
+body{
+  font-family:"Fredoka", system-ui, sans-serif; background:var(--bg); color:var(--text);
+  min-height:100vh; position:relative; overflow-x:hidden; transition:background .2s,color .2s;
+}
+.display{
+  font-family:"Lilita One", cursive; color:#fff;
+  -webkit-text-stroke:2px var(--outline); paint-order:stroke fill;
+  text-shadow:0 3px 0 rgba(0,0,0,.45), 0 7px 10px rgba(0,0,0,.30); letter-spacing:.5px;
+}
+#bg{
+  position:fixed; inset:0; z-index:0; pointer-events:none; opacity:.30;
+  display:flex; align-items:center; justify-content:center;
+  font-family:"Lilita One",cursive; font-size:min(16vw,170px); color:var(--soft);
+}
+#app{ position:relative; z-index:1; max-width:1100px; margin:0 auto; padding:20px 16px 60px; }
+
+header{ display:flex; flex-wrap:wrap; align-items:center; gap:10px; justify-content:space-between; }
+#title-img{ max-height:90px; max-width:55%; height:auto; }
+.controls{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+select, .btn{
+  font-family:"Lilita One",cursive; font-size:14px; color:var(--accent);
+  background:var(--card); border:2px solid var(--accent); border-radius:10px;
+  padding:8px 12px; cursor:pointer; letter-spacing:.5px;
+}
+
+.status{
+  margin:16px 0 6px; background:var(--card); border:1px solid var(--border);
+  border-radius:12px; padding:14px 18px; display:flex; flex-wrap:wrap; gap:4px 14px; align-items:baseline;
+}
+.status .total{ font-size:30px; }
+.status .label{ font-family:"Lilita One",cursive; color:var(--soft); font-size:16px; }
+.status .sub{ font-size:13px; color:var(--soft); }
+#next, #deadline{ font-size:13px; font-weight:600; margin:2px 0; }
+#next{ color:var(--accent); } #deadline{ color:#e2544f; }
+.notice{ font-size:12px; color:var(--soft); margin:2px 0 14px; }
+
+.chart-box{ background:var(--card); border:1px solid var(--border); border-radius:12px; padding:12px; margin:0 0 16px; }
+.chart-box h2{ font-family:"Lilita One",cursive; font-size:15px; color:var(--soft); margin:0 0 8px; font-weight:400; }
+.chart-box canvas{ max-height:220px; }
+
+#grid{ display:grid; gap:12px; grid-template-columns:repeat(auto-fill, minmax(150px,1fr)); }
+.card{
+  background:var(--card); border:1px solid var(--border); border-radius:14px;
+  padding:12px 12px 14px; display:flex; flex-direction:column; align-items:center; text-align:center;
+}
+.card.top1{ border:2px solid var(--accent); }
+.card img{ width:88px; height:88px; object-fit:contain; }
+.card .num{ font-size:30px; line-height:1.1; margin-top:8px; }
+.card.top1 .num{ font-size:42px; }
+.card .pct{ font-family:"Lilita One",cursive; font-size:14px; color:var(--accent); margin-top:2px; }
+.card .code{ font-size:12px; color:var(--soft); font-weight:600; margin-top:1px; }
+.card .name{ font-size:14px; color:var(--soft); font-weight:500; }
+.bar{ width:100%; height:6px; background:var(--border); border-radius:4px; margin-top:8px; overflow:hidden; }
+.bar>span{ display:block; height:100%; background:var(--accent); border-radius:4px; }
+
+footer{ margin-top:30px; text-align:center; font-size:12px; color:var(--soft); line-height:1.6; }
+#error{ text-align:center; color:#e2544f; margin-top:20px; font-size:14px; }
+</style>
+</head>
+<body>
+
+<div id="bg">[placeholder]</div>
+
+<div id="app">
+  <header>
+    <img id="title-img" alt="title">
+    <div class="controls">
+      <select id="selector"></select>
+      <button id="theme" class="btn" type="button">Light</button>
+      <button id="share" class="btn" type="button">Share</button>
+      <button id="capture" class="btn" type="button">Capture</button>
+    </div>
+  </header>
+
+  <div class="status">
+    <span class="total display" id="total">—</span>
+    <span class="label">votes</span>
+    <span class="sub" id="invalid"></span>
+    <span class="sub" id="updated"></span>
+  </div>
+  <div id="deadline"></div>
+  <div id="next"></div>
+  <div class="notice" id="notice"></div>
+
+  <div class="chart-box">
+    <h2>Vote history (top 5)</h2>
+    <canvas id="chart"></canvas>
+  </div>
+
+  <div id="grid"></div>
+  <div id="error"></div>
+
+  <footer>
+    Icons and characters: BFDI / jacknjellify. Fan page, not official.<br>
+    Google Form votes can't be counted (they're private); only YouTube comment votes are shown.
+  </footer>
+</div>
+
+<script>
+/* =====================================================================
+   SETTINGS you can change
+   ===================================================================== */
+const UPDATE_MINUTES = 30;   // same value as the cron in contar.yml
+
+/* =====================================================================
+   LOGIC
+   ===================================================================== */
+let CONFIG=null, RESULTS={}, HIST={}, current=null, chart=null;
+const fmt = n => (n==null ? "—" : n.toLocaleString("en-US"));
+const COLORS = ["#6a5acd","#e2544f","#1d9e75","#ef9f27","#d4537e","#378add"];
+
+/* theme */
+const themeBtn=document.getElementById("theme");
+function applyTheme(m){ document.body.classList.toggle("dark",m==="dark"); themeBtn.textContent=m==="dark"?"Light":"Dark"; }
+let theme=localStorage.getItem("theme")||"dark"; applyTheme(theme);
+themeBtn.onclick=()=>{ theme=theme==="dark"?"light":"dark"; localStorage.setItem("theme",theme); applyTheme(theme); if(current) drawChart(current); };
+
+/* share + capture */
+document.getElementById("share").onclick=async()=>{
+  const url=location.href;
+  try{ if(navigator.share){ await navigator.share({title:document.title,url}); } else { await navigator.clipboard.writeText(url); alert("Link copied!"); } }
+  catch(e){}
+};
+document.getElementById("capture").onclick=async()=>{
+  const canvas=await html2canvas(document.getElementById("app"),{backgroundColor:getComputedStyle(document.body).backgroundColor,scale:2});
+  canvas.toBlob(async(blob)=>{
+    const file=new File([blob],"votos.png",{type:"image/png"});
+    if(navigator.canShare && navigator.canShare({files:[file]})){ try{ await navigator.share({files:[file]}); return; }catch(e){} }
+    const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="votos.png"; a.click();
+  });
+};
+
+async function load(){
+  try{ CONFIG=await (await fetch("config.json?"+Date.now())).json(); }
+  catch(e){ document.getElementById("error").textContent="Couldn't read config.json. Open from a server (GitHub Pages), not by double-click."; return; }
+  try{ RESULTS=await (await fetch("resultados.json?"+Date.now())).json(); }catch(e){ RESULTS={}; }
+  try{ HIST=await (await fetch("historial.json?"+Date.now())).json(); }catch(e){ HIST={}; }
+
+  const sel=document.getElementById("selector");
+  if(!sel.options.length){
+    for(const key in CONFIG.episodios){ const o=document.createElement("option"); o.value=key; o.textContent=CONFIG.episodios[key].titulo; sel.appendChild(o); }
+    sel.onchange=()=>draw(sel.value);
+  }
+  draw(current||sel.value);
+}
+
+function timeAgo(iso){
+  if(!iso) return "not updated yet";
+  const s=Math.round((Date.now()-new Date(iso))/1000);
+  if(s<90) return "updated just now";
+  const m=Math.round(s/60); if(m<60) return "updated "+m+" min ago";
+  return "updated "+Math.round(m/60)+" h ago";
+}
+
+function tick(){
+  const res=current?RESULTS[current]:null;
+  const ep=current?CONFIG.episodios[current]:null;
+  // next update
+  const nx=document.getElementById("next");
+  if(res&&res.actualizado){
+    const left=Math.round((new Date(res.actualizado).getTime()+UPDATE_MINUTES*60000-Date.now())/1000);
+    nx.textContent = left<=0 ? "Next update: any moment now…" : "Next update in "+Math.floor(left/60)+":"+String(left%60).padStart(2,"0");
+  } else nx.textContent="";
+  // deadline
+  const dl=document.getElementById("deadline");
+  if(ep&&ep.cerrado){ dl.textContent="Voting closed"; }
+  else if(ep&&ep.deadline){
+    let s=Math.round((new Date(ep.deadline).getTime()-Date.now())/1000);
+    if(s<=0){ dl.textContent="Voting closed"; }
+    else{ const d=Math.floor(s/86400); s%=86400; const h=Math.floor(s/3600),m=Math.floor(s%3600/60),se=s%60;
+      dl.textContent="Voting closes in "+(d?d+"d ":"")+String(h).padStart(2,"0")+":"+String(m).padStart(2,"0")+":"+String(se).padStart(2,"0"); }
+  } else dl.textContent="";
+}
+
+function drawChart(key){
+  const h=HIST[key]||[];
+  const ep=CONFIG.episodios[key];
+  const res=RESULTS[key]||{votos:{}};
+  // top 5 current codes
+  const top=[...ep.concursantes].sort((a,b)=>((res.votos?.[b.codigo])||0)-((res.votos?.[a.codigo])||0)).slice(0,5);
+  const labels=h.map(p=>new Date(p.t).toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit"}));
+  const grid=getComputedStyle(document.body).getPropertyValue("--border");
+  const soft=getComputedStyle(document.body).getPropertyValue("--soft");
+  const datasets=top.map((c,i)=>({label:ep.mostrar_nombres?c.nombre:"["+c.codigo+"]",
+    data:h.map(p=>p.votos?.[c.codigo]??null), borderColor:COLORS[i%COLORS.length],
+    backgroundColor:COLORS[i%COLORS.length], tension:.3, pointRadius:2, borderWidth:2}));
+  if(chart) chart.destroy();
+  chart=new Chart(document.getElementById("chart"),{type:"line",
+    data:{labels,datasets},
+    options:{responsive:true, interaction:{mode:"index",intersect:false},
+      plugins:{legend:{labels:{color:soft,font:{size:11}}}},
+      scales:{x:{ticks:{color:soft,font:{size:10}},grid:{color:grid}},
+              y:{ticks:{color:soft,font:{size:10}},grid:{color:grid}}}}});
+}
+
+function draw(key){
+  current=key;
+  const ep=CONFIG.episodios[key];
+  const res=RESULTS[key]||{votos:{},total:null,actualizado:null,invalidos:null};
+  const total=res.total||0;
+
+  document.getElementById("title-img").src=ep.imagen_titulo;
+  document.getElementById("total").textContent=fmt(res.total);
+  document.getElementById("invalid").textContent = res.invalidos!=null ? "· "+fmt(res.invalidos)+" invalid" : "";
+  document.getElementById("updated").textContent="· "+timeAgo(res.actualizado);
+  document.getElementById("notice").textContent =
+    (key==="idfb2") ? "IDFB has no form, so the comment count is nearly complete."
+                    : "Unofficial results. In TPOT the other half of the votes goes through a form and can't be counted.";
+
+  const list=ep.concursantes.map(c=>({...c,votos:(res.votos?.[c.codigo])??null}));
+  list.sort((a,b)=>(b.votos??-1)-(a.votos??-1));
+  const g=document.getElementById("grid"); g.innerHTML="";
+  list.forEach((c,i)=>{
+    const pct=(total>0&&c.votos!=null)?(c.votos/total*100):null;
+    const card=document.createElement("div");
+    card.className="card"+(i===0&&c.votos!=null?" top1":"");
+    const name=ep.mostrar_nombres?`<div class="name">${c.nombre}</div>`:"";
+    card.innerHTML=`<img src="${c.img}" alt="${c.nombre}" loading="lazy">
+      <div class="num display">${fmt(c.votos)}</div>
+      <div class="pct">${pct!=null?pct.toFixed(1)+"%":""}</div>
+      <div class="code">[${c.codigo}]</div>${name}
+      <div class="bar"><span style="width:${pct||0}%"></span></div>`;
+    g.appendChild(card);
+  });
+  drawChart(key);
+  tick();
+}
+
+load();
+setInterval(tick,1000);
+setInterval(()=>{ if(CONFIG) load(); },120000);
+</script>
+</body>
+</html>
